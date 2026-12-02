@@ -9,3 +9,11 @@
 - Measure performance before claiming it. Document unsupported behavior and security boundaries. Never invent results.
 - Keep context and output economical: no source dumps, repetitive summaries, unnecessary dependencies or parallel agents. Reuse existing code. Report only changes, test results, blockers and decisions needing review.
 - Do not commit, push, publish, buy services, or change global tooling without explicit user approval. Use real changes and accurate commit messages; never fabricate contribution history.
+
+
+## Tool output integrity
+
+RTK is optional development tooling. These rules override RTK.md.
+Use unfiltered output for security audits, failing tests, compiler
+diagnostics, benchmark evidence and release verification when needed.
+Never infer success from compressed output alone.
