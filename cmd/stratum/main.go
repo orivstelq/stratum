@@ -7,17 +7,19 @@ import (
 	"io"
 	"iter"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/orivstelq/stratum/internal/config"
 	"github.com/orivstelq/stratum/internal/inspect"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Environ(), os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Environ(), os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(args, environ []string, stdout, stderr io.Writer) int {
+func run(args, environ []string, stdin, stdout, stderr *os.File) int {
 	opts, err := parseArgs(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "stratum: %v\n", err)
@@ -30,6 +32,12 @@ func run(args, environ []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
+	var shutdown chan os.Signal
+	if opts.command == "run" {
+		shutdown = make(chan os.Signal, 2)
+		signal.Notify(shutdown, syscall.SIGINT, syscall.SIGTERM)
+		defer signal.Stop(shutdown)
+	}
 	manifest, err := config.LoadManifest(opts.manifest)
 	if err != nil {
 		return configError(stderr, err)
@@ -40,6 +48,9 @@ func run(args, environ []string, stdout, stderr io.Writer) int {
 		if ok {
 			host[name] = value
 		}
+	}
+	if opts.command == "run" {
+		return runChild(manifest, opts, host, stdin, stdout, stderr, shutdown)
 	}
 	if opts.command == "verify" {
 		return verify(manifest, opts, host, stdout, stderr)
