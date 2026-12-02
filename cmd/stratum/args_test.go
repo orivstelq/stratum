@@ -46,3 +46,27 @@ func TestStrictArgumentHandling(t *testing.T) {
 		}
 	}
 }
+
+func TestRunArgumentBoundary(t *testing.T) {
+	child := []string{"-tool", "--json", "--manifest", "child", "--", "", "a\nb", "with spaces"}
+	args := append([]string{"--manifest=app.toml", "run", "--env=prod", "--"}, child...)
+	got, err := parseArgs(args)
+	if err != nil || got.command != "run" || got.env != "prod" || got.json ||
+		got.manifest != "app.toml" || !slices.Equal(got.child, child) {
+		t.Fatalf("run arguments changed: %+v, %v", got, err)
+	}
+	for _, args := range [][]string{
+		{"run", "--env", "prod", "tool"},
+		{"run", "--env", "prod", "--"},
+		{"run", "--env", "prod", "--", ""},
+		{"run", "--", "tool"},
+		{"run", "extra", "--env", "prod", "--", "tool"},
+		{"run", "--json", "--env", "prod", "--", "tool"},
+		{"--json", "run", "--env", "prod", "--", "tool"},
+		{"run", "--help", "--", "tool"},
+	} {
+		if _, err := parseArgs(args); err == nil {
+			t.Errorf("accepted %q", args)
+		}
+	}
+}

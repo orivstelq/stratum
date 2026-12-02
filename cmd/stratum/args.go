@@ -9,7 +9,8 @@ const usage = `Usage:
   stratum [--manifest PATH] explain /POINTER --env NAME [--json]
   stratum [--manifest PATH] diff OLD NEW [--json]
   stratum [--manifest PATH] verify --env NAME [--json]
-  stratum [explain|diff|verify] --help
+  stratum [--manifest PATH] run --env NAME -- COMMAND [ARGS...]
+  stratum [explain|diff|verify|run] --help
 
 The default manifest is ./stratum.toml. Options may appear before or after
 operands. Use -- to end option parsing.
@@ -17,7 +18,7 @@ operands. Use -- to end option parsing.
 
 type options struct {
 	command, manifest, env string
-	operands               []string
+	operands, child        []string
 	json, help             bool
 }
 
@@ -28,13 +29,17 @@ func parseArgs(args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !positional && arg == "--" {
+			if opts.command == "run" {
+				opts.child = args[i+1:]
+				break
+			}
 			positional = true
 			continue
 		}
 		if positional || !strings.HasPrefix(arg, "-") {
 			if opts.command == "" {
 				switch arg {
-				case "explain", "diff", "verify":
+				case "explain", "diff", "verify", "run":
 					opts.command = arg
 				default:
 					return options{}, errors.New("unknown command")
@@ -79,7 +84,7 @@ func parseArgs(args []string) (options, error) {
 	}
 
 	if opts.help {
-		if len(opts.operands) != 0 || len(seen) != 1 {
+		if len(opts.operands) != 0 || opts.child != nil || len(seen) != 1 {
 			return options{}, errors.New("help accepts only an optional command")
 		}
 		return opts, nil
@@ -97,8 +102,15 @@ func parseArgs(args []string) (options, error) {
 		if len(opts.operands) != 2 || opts.env != "" {
 			return options{}, errors.New("diff requires two environment names")
 		}
+	case "run":
+		if opts.json {
+			return options{}, errors.New("--json is unsupported for run")
+		}
+		if len(opts.operands) != 0 || opts.env == "" || len(opts.child) == 0 || opts.child[0] == "" {
+			return options{}, errors.New("run requires --env NAME -- COMMAND [ARGS...]")
+		}
 	default:
-		return options{}, errors.New("expected explain, diff, or verify")
+		return options{}, errors.New("expected explain, diff, verify, or run")
 	}
 	return opts, nil
 }
