@@ -149,7 +149,7 @@ func stopGroup(pid int, first syscall.Signal, shutdown <-chan os.Signal) (int, e
 
 func sendSignal(pid int, sig syscall.Signal) bool {
 	err := syscall.Kill(pid, sig)
-	return err == nil || err == syscall.ESRCH
+	return err == nil || err == syscall.ESRCH || groupSignalTargetGone(pid, err)
 }
 
 func waitChild(pid, options int) (bool, int, error) {
