@@ -39,6 +39,9 @@ func run(args, environ []string, stdin, stdout, stderr *os.File) int {
 		defer signal.Stop(shutdown)
 	}
 	manifest, err := config.LoadManifest(opts.manifest)
+	if status := pendingShutdown(shutdown); status != 0 {
+		return status
+	}
 	if err != nil {
 		return configError(stderr, err)
 	}

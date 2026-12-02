@@ -1,0 +1,63 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOTELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Formatting and module integrity
+        shell: bash
+        run: |
+          go version
+          go env GOOS GOARCH
+          unformatted=$(gofmt -l cmd internal)
+          if [[ -n "$unformatted" ]]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+          go mod tidy -diff
+          go mod verify
+      - name: Vet, test, race test, and build
+        run: |
+          go vet ./...
+          go test -count=1 -timeout=5m ./...
+          go test -race -count=1 -timeout=5m ./...
+          go build ./...
+      - name: Fuzz parsers
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GOMAXPROCS: '2'
+          GOMEMLIMIT: 768MiB
+        run: |
+          for target in FuzzJSON FuzzYAML FuzzTOML FuzzDotenv; do
+            go test ./internal/config -run '^$' -fuzz "^${target}$" -fuzztime=30s -parallel=2 -timeout=90s
+          done
+      - name: Scan for known Go vulnerabilities
+        shell: bash
+        run: |
+          export GOBIN="$RUNNER_TEMP/stratum-tools"
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$GOBIN/govulncheck" -show verbose -test ./...

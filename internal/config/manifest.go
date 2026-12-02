@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,11 +42,13 @@ func LoadManifest(file string) (*Manifest, error) {
 	if file == "" {
 		return nil, fileError("read manifest", file, errors.New("missing filename"))
 	}
-	absolute, err := filepath.Abs(file)
-	if err != nil {
-		return nil, fileError("locate manifest", file, errors.New("cannot determine absolute path"))
+	if !filepath.IsAbs(file) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fileError("locate manifest", file, errors.New("cannot determine working directory"))
+		}
+		file = strings.TrimSuffix(cwd, "/") + "/" + strings.TrimPrefix(file, "./")
 	}
-	file = absolute
 	data, err := readFile(file, MaxInputBytes)
 	if err != nil {
 		return nil, err
@@ -179,7 +182,8 @@ func (m *Manifest) localPath(path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
-	return filepath.Join(filepath.Dir(m.file), path)
+	// Leave ".." for the kernel: an earlier component may be a symlink.
+	return m.file[:strings.LastIndexByte(m.file, '/')+1] + strings.TrimPrefix(path, "./")
 }
 
 func validateExports(v Value) (map[string]string, error) {

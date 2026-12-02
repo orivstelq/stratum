@@ -122,7 +122,9 @@ func (v Value) History() []Value {
 	}
 	winner := v
 	winner.previous = nil
-	history := append(slices.Clone(v.previous), winner)
+	history := make([]Value, len(v.previous)+1)
+	copy(history, v.previous)
+	history[len(history)-1] = winner
 	if v.Sensitive {
 		for i := range history {
 			history[i].Sensitive = true
