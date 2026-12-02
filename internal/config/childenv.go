@@ -47,11 +47,21 @@ func ChildEnvironment(root Value, options EnvironmentOptions, snapshot map[strin
 		env[name] = encoded
 	}
 
-	result := make([]string, 0, len(env))
-	for _, name := range slices.Sorted(maps.Keys(env)) {
+	names := slices.Sorted(maps.Keys(env))
+	remaining := MaxResolutionBytes
+	for _, name := range names {
+		// Charge each expanded entry before making any NAME=value copies.
+		// The separator and the terminating NUL are part of the exec payload.
+		if len(name)+2 > remaining || len(env[name]) > remaining-len(name)-2 {
+			return nil, errors.New("child environment exceeds 64 MiB")
+		}
+		remaining -= len(name) + len(env[name]) + 2
 		if strings.ContainsRune(env[name], 0) {
 			return nil, errors.New("child environment value contains NUL")
 		}
+	}
+	result := make([]string, 0, len(names))
+	for _, name := range names {
 		result = append(result, name+"="+env[name])
 	}
 	return result, nil

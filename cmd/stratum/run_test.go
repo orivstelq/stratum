@@ -169,6 +169,15 @@ exports={BAD="/nul"}
 		}
 	})
 
+	t.Run("rapid child exits", func(t *testing.T) {
+		for i := range 32 {
+			got, out, diagnostic := invoke(t, "empty", nil, "", helper, "exit", fmt.Sprint(i))
+			if got != i || out != "" || diagnostic != "" {
+				t.Fatalf("rapid exit %d: got %d, %q, %q", i, got, out, diagnostic)
+			}
+		}
+	})
+
 	for _, tc := range []struct {
 		name, leaderMode, memberMode string
 		signal                       syscall.Signal
@@ -217,6 +226,16 @@ exports={BAD="/nul"}
 			if got := fixtureLine(t, ctx, peer); got != wantLine {
 				t.Fatalf("group member did not receive signal: %q", got)
 			}
+			if tc.signal == syscall.SIGINT {
+				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+				want := fmt.Sprintf("signal %d", syscall.SIGTERM)
+				if a, b := fixtureLine(t, ctx, supervisor), fixtureLine(t, ctx, peer); a != want || b != want {
+					t.Fatalf("second signal was not forwarded: leader %q, member %q", a, b)
+				}
+			}
+
 			if got := childExitCode(t, fixtureWait(t, ctx, supervisor)); got != tc.wantLeader || stderr.Len() != 0 {
 				t.Fatalf("supervisor exit %d, stderr %q", got, stderr.String())
 			}

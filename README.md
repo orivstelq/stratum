@@ -39,3 +39,5 @@ Pre-launch exit codes are 2 for usage, configuration, or schema errors, 3 for se
 On macOS and Linux, Stratum starts the child in a separate process group. It forwards SIGINT and SIGTERM addressed to Stratum and gives the group one second to shut down. At the deadline it sends SIGKILL to the group and reaps the direct child. The one-second grace period also applies when the leader exits early so remaining group members can be signaled. Normal completion reaps the direct child immediately. Descendants that leave the process group can outlive Stratum, and the operating system controls when a killed process can be reaped.
 
 Stratum passes terminal descriptors through without handing off the terminal foreground group. Use redirected stdin for commands that read input. Child-generated output is outside Stratum's redaction guarantee. Run trusted commands with trusted configuration.
+
+See the [M6 audit and benchmarks](docs/m6-audit.md) for verification results, methodology, and security boundaries.
