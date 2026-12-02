@@ -11,6 +11,7 @@ const usage = `Usage:
   stratum [--manifest PATH] verify --env NAME [--json]
   stratum [--manifest PATH] run --env NAME -- COMMAND [ARGS...]
   stratum [explain|diff|verify|run] --help
+  stratum --version
 
 The default manifest is ./stratum.toml. Options may appear before or after
 operands. Use -- to end option parsing.
