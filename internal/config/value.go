@@ -1,4 +1,4 @@
-// Package config loads individual configuration layers into typed trees.
+// Package config loads and resolves typed configuration layers.
 package config
 
 import (
@@ -20,11 +20,15 @@ const (
 
 type SourceKind uint8
 
-const FileSource SourceKind = 1
+const (
+	FileSource SourceKind = iota + 1
+	HostSource
+)
 
 type Source struct {
-	Kind SourceKind
-	File string
+	Kind         SourceKind
+	File         string
+	HostVariable string
 	// Line and Column are one-based. Zero means unavailable.
 	Line, Column int
 	path         *pathSegment
@@ -65,6 +69,12 @@ type Value struct {
 	Bool   bool
 	Int    int64
 	Float  float64
+
+	// Reference names the referenced environment variable on a recognized
+	// file-layer string. Sensitive also covers overrides of references.
+	Reference string
+	Sensitive bool
+	previous  []Value
 }
 
 // WalkTerminals visits values in lexical order of their escaped pointers.
@@ -92,4 +102,21 @@ func (v Value) WalkTerminals(visit func(Value)) {
 	for _, child := range children {
 		child.value.WalkTerminals(visit)
 	}
+}
+
+// History returns the revisions of a terminal in application order, including
+// the winner. A sensitive path marks every revision for redaction.
+func (v Value) History() []Value {
+	if v.Kind == Map && len(v.Map) > 0 {
+		return nil
+	}
+	winner := v
+	winner.previous = nil
+	history := append(slices.Clone(v.previous), winner)
+	if v.Sensitive {
+		for i := range history {
+			history[i].Sensitive = true
+		}
+	}
+	return history
 }
