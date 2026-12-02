@@ -1,0 +1,10 @@
+[service]
+name = "café-api"
+enabled = true
+request_id = 9_007_199_254_740_993
+timeout = 2.0
+token = 'secret://env/SERVICE_TOKEN'
+
+[[service.endpoints]]
+url = "https://example.test/v1"
+weights = [1, 0.5]

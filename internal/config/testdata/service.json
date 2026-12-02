@@ -1,0 +1,11 @@
+{
+  "service": {
+    "name": "café-api",
+    "enabled": true,
+    "request_id": 9007199254740993,
+    "timeout": 2.0,
+    "token": "secret://env/SERVICE_TOKEN",
+    "fallback": null,
+    "endpoints": [{"url": "https://example.test/v1", "weights": [1, 0.5]}]
+  }
+}
