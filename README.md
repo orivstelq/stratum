@@ -1,43 +1,86 @@
 # Stratum
 
-A local command-line tool for deterministic configuration resolution, provenance and environment comparison. See [SPEC.md](SPEC.md) for the proposed v1 contract and [ARCHITECTURE.md](ARCHITECTURE.md) for design decisions.
+Stratum layers local configuration files, explains where each value came from, and compares environments structurally. It can validate the result against a local JSON Schema and run a command with an explicit child environment.
 
-Run these commands from the repository root with Go 1.27.4:
+## Install
 
-```sh
-go run ./cmd/stratum --manifest examples/inspection/stratum.toml explain /service/workers --env production
-go run ./cmd/stratum --manifest examples/inspection/stratum.toml diff base production
-```
-
-The explanation shows the production value and both source revisions in application order. The diff reports the worker count changing from 2 to 4 and exits successfully. Add `--json` for machine-readable output with explicit value kinds. An empty text diff produces no output. An empty JSON diff produces `[]`.
-
-## Validation
+The planned v0.1.0 archives target **Linux amd64** and **macOS arm64**. The repository is currently private and the release is pending. Build from a checkout with Go 1.27.4 or later:
 
 ```sh
-go run ./cmd/stratum --manifest examples/validation/stratum.toml verify --env local --json
-go run ./cmd/stratum --manifest examples/validation/stratum.toml verify --env production --json
+go install ./cmd/stratum
+stratum --version
 ```
 
-The local environment passes schema validation. The production environment reports incomplete validation because it has a winning secret reference. It exits 2 even when the corresponding environment variable exists. With no schema configured, `verify` checks configuration resolution and reference syntax.
+Add the Go install directory to your `PATH` if needed. See [installation](docs/installation.md) for binary installation, checksums, uninstall, and versioned `go install` access requirements.
 
-Stratum supports JSON Schema drafts 4, 6, 7, 2019-09, and 2020-12, with 2020-12 as the default. Schemas are local JSON files. References may target pointers, anchors, and resources within the same document. Dialect declarations use the compiler's embedded standard metaschemas. Compilation has no filesystem or network loader.
+## Quickstart
 
-Validation preserves exact signed 64-bit integers. Integral floats are checked as integers, and fractional floats use their shortest round-trip decimal representation. JSON Schema considers numerically equal integers and floats equal. Stratum's configuration layering still distinguishes these kinds. Validation applies no defaults or type coercions. Built-in `format` assertions apply through draft 7 and are annotations for the two newer standard dialects. Content keywords are annotations. Patterns use Go's regular expression engine.
-
-Schema input shares the 4 MiB file cap, depth and node limits, and cumulative resolution budget. Numeric schema literals support up to 1,024 mantissa digits and exponent magnitudes up to 4,096. Cardinality constraints must fit a signed native integer. These bounds limit parsing and numeric conversion. Schema evaluation complexity still depends on the schema and instance.
-
-## Execution
+From a checkout or extracted archive, run:
 
 ```sh
-go run ./cmd/stratum --manifest examples/execution/stratum.toml run --env local -- /usr/bin/printenv SERVICE_PORT
+cd examples/quickstart
+stratum explain /service/workers --env production
+stratum diff base production
+stratum verify --env production --json
+stratum run --env production -- /usr/bin/printenv SERVICE_WORKERS
 ```
 
-The child prints `8080`. Arguments after `--` go to the child verbatim. Stratum prepares and validates configuration before launch, uses the invocation directory, and passes through stdin, stdout, and stderr. The child receives only present allowlisted host variables and explicit exports. Exports take precedence. Bare commands require an explicit child `PATH` whose entries are nonempty and absolute. Absolute executable paths work without `PATH`. Stratum launches directly and honors the operating system's executable format and interpreter rules.
+```text
+"/service/workers" int 4
+winner file "/…/examples/quickstart/production.yaml":2:12
+history int 2 file "/…/examples/quickstart/base.toml"
+history int 4 file "/…/examples/quickstart/production.yaml":2:12
+changed "/service/workers" old int 2 new int 4
+{"status":"ok","schema":"validated"}
+4
+```
 
-Pre-launch exit codes are 2 for usage, configuration, or schema errors, 3 for secret failures, and 4 for launch failures. Stratum returns the child's normal exit status or 128 plus its terminating signal.
+The example manifest imports the base environment, overrides the worker count, validates it, and exports it to the child:
 
-On macOS and Linux, Stratum starts the child in a separate process group. It forwards SIGINT and SIGTERM addressed to Stratum and gives the group one second to shut down. At the deadline it sends SIGKILL to the group and reaps the direct child. The one-second grace period also applies when the leader exits early so remaining group members can be signaled. Normal completion reaps the direct child immediately. Descendants that leave the process group can outlive Stratum, and the operating system controls when a killed process can be reaped.
+```toml
+version = 1
 
-Stratum passes terminal descriptors through without handing off the terminal foreground group. Use redirected stdin for commands that read input. Child-generated output is outside Stratum's redaction guarantee. Run trusted commands with trusted configuration.
+[environments.base]
+layers = ["base.toml"]
 
-See the [M6 audit and benchmarks](docs/m6-audit.md) for verification results, methodology, and security boundaries.
+[environments.production]
+imports = ["base"]
+layers = ["production.yaml"]
+schema = "schema.json"
+exports = { SERVICE_WORKERS = "/service/workers" }
+```
+
+Imports expand depth first in declaration order. Each environment applies its file layers and then its host mappings. Maps merge recursively, arrays replace as a whole, and scalar overrides must retain their type. Relative paths resolve from the manifest directory. See [the manifest contract](ARCHITECTURE.md#manifest).
+
+## Commands and output
+
+| Command | Result |
+| --- | --- |
+| `explain /POINTER --env NAME` | A terminal value, its winning source, and ordered revisions. |
+| `diff OLD NEW` | Added, removed, or changed terminal paths in pointer order. An empty text diff is silent. |
+| `verify --env NAME` | Configuration and reference syntax checks, plus schema validation when configured. |
+| `run --env NAME -- COMMAND [ARGS...]` | Resolve runtime secrets, validate actual values, and launch the command directly. |
+
+All four commands accept `--manifest PATH`, which defaults to `./stratum.toml`. The three inspection commands accept `--json`. See the [JSON output contract](docs/json-output.md). Diagnostics go to stderr.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Successful inspection, including a nonempty diff. |
+| 2 | Usage, configuration, or schema error, including incomplete schema validation. |
+| 3 | Runtime secret resolution failed. |
+| 4 | Child launch or supervision failed. |
+| Child status | `run` returns the child's ordinary exit status or 128 plus its terminating signal. |
+
+## Formats and security boundaries
+
+Layers support TOML, YAML, JSON, and a [literal dotenv subset](ARCHITECTURE.md#typed-tree-and-parsing). Inputs require valid UTF-8 and unique keys. Each format has restrictions, including no TOML timestamps and no YAML aliases, anchors, or explicit tags. Values retain their types, including the distinction between int64 and binary64 float. Dotenv and explicit host mappings produce strings.
+
+Use trusted configuration and executables. Stratum follows symlinks, runs with the user's privileges, and does not confine filesystem access. It recognizes exact `secret://env/NAME` file-layer references and applies sticky redaction to inspection history. Inspection never resolves these references. With a schema configured, `verify` can report incomplete validation. `run` obtains only winning secrets before validating actual values. Ordinary strings and host mappings carry no automatic secret classification. Child output and privileged process inspection are outside the redaction guarantee.
+
+A child receives only present allowlisted variables and explicit scalar exports, with exports taking precedence. Use an absolute executable path or supply a child `PATH` containing only nonempty absolute entries. Stratum forwards SIGINT and SIGTERM to the child group, escalates after one second, and reaps the direct child. Descendants can escape the group. Terminal descriptors pass through without foreground-group handoff, so terminal readers may stop. Use redirected input for those commands.
+
+Schemas are local JSON files with in-document references. The compiler uses embedded standard metaschemas and has no filesystem or network loader. Drafts 4, 6, 7, 2019-09, and 2020-12 are supported, with 2020-12 the default. Validation preserves integer precision and uses JSON Schema numeric equality. It does not insert defaults or coerce strings. Schema parsing has input limits, while evaluation has no independent work budget. See the [audit and limits](docs/m6-audit.md).
+
+## Performance
+
+The M6 Linux amd64 benchmark measured median **86.85 ms** for file-backed resolution of 10 layers with 5,000 shared keys and **32.34 ms** for the in-memory merge. See the [hardware, allocation measurements, and commands](docs/m6-audit.md#benchmark-methodology-and-measurements). The 15 ms target is exploratory.

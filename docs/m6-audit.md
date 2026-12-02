@@ -15,6 +15,12 @@ Parser review covered duplicate definitions, Unicode, numeric bounds, structural
 
 Inspection and execution regressions exercise redaction in JSON and text, parse and reference errors, schema instance failures, and launch diagnostics. Process tests include 32 rapid exits per run, SIGINT followed by SIGTERM, group escalation when the leader exits early, and direct-child reaping. The three-run executable test passed on Linux.
 
+## Darwin process-group correction
+
+The initial native macOS 15 job received both child SIGTERM acknowledgments, then reported exit 4 in place of the leader's actual exit 23. Darwin's group signal can return `EPERM` when the group still contains only zombies. An absent group returns `ESRCH`, and signaling the unreaped zombie PID directly succeeds. The original job did not print the raw errno. [Initial job](https://github.com/orivstelq/stratum/actions/runs/46984599602/job/143834743886) · [Apple XNU source](https://github.com/apple-oss-distributions/xnu/blob/xnu-11417.140.69/bsd/kern/kern_sig.c)
+
+Commit `f58d7c9` accepts Darwin group `EPERM` only when the kernel reports no live members. A live member or failed query preserves the error. The leader remains unreaped through escalation to prevent PID reuse. The correction added `golang.org/x/sys v0.50.0` for the Darwin process-group membership query.
+
 ## Dependency review
 
 | Module | Version | Use | License |
@@ -23,6 +29,7 @@ Inspection and execution regressions exercise redaction in JSON and text, parse 
 | `go.yaml.in/yaml/v3` | v3.0.6 | YAML decoding | MIT and Apache-2.0 |
 | `github.com/santhosh-tekuri/jsonschema/v6` | v6.0.3 | Offline schema compilation and validation | Apache-2.0 |
 | `golang.org/x/text` | v0.41.0 | Transitive schema runtime dependency | BSD-3-Clause |
+| `golang.org/x/sys` | v0.50.0 | Darwin process-group member query | BSD-3-Clause |
 | `github.com/dlclark/regexp2` | v1.11.0 | Upstream schema-library tests | MIT |
 
 The selected graph also contains `golang.org/x/mod v0.38.0`, `golang.org/x/sync v0.22.0` and `golang.org/x/tools v0.48.0` under BSD-3-Clause. These modules and `regexp2` are absent from the CLI's compiled package graph. TOML's lexical underflow check uses the pinned unstable parser API. YAML and TOML can allocate parser structures before Stratum counts the normalized nodes.
@@ -60,7 +67,7 @@ An allocation profile attributed 90.15% of sampled provenance allocation to `Val
 
 ## Verification and remaining boundaries
 
-Local checks include formatting, vet, uncached tests, race tests, module integrity, a native build, CLI smoke runs, and Darwin arm64 cross-compilation. The workflow adds native Ubuntu 24.04 and macOS 15 jobs with pinned checkout, setup-go, Go and scanner versions. Pull requests receive read-only repository access and checkout leaves no credential in Git configuration. Hosted CI and native macOS results are pending. The unit test coverage profile measured 82.7% overall. The executable integration tests build a separate child binary, so their execution does not contribute to that profile. The final two-worker fuzz runs passed at about 31 seconds each with 23,437 JSON, 29,768 YAML, 176,726 TOML, and 40,095 dotenv executions.
+Local checks include formatting, vet, uncached tests, race tests, module integrity, a native build, CLI smoke runs, and Darwin arm64 cross-compilation. The workflow adds native Ubuntu 24.04 and macOS 15 jobs with pinned checkout, setup-go, Go and scanner versions. Pull requests receive read-only repository access and checkout leaves no credential in Git configuration. Hosted Linux amd64 and macOS arm64 verification both passed in [run 46985587924](https://github.com/orivstelq/stratum/actions/runs/46985587924) for corrective commit `f58d7c9`. Native macOS coverage included the original SIGTERM forwarding case and the new unreaped-leader regression. The unit test coverage profile measured 82.7% overall. The executable integration tests build a separate child binary, so their execution does not contribute to that profile. The final two-worker fuzz runs passed at about 31 seconds each with 23,437 JSON, 29,768 YAML, 176,726 TOML, and 40,095 dotenv executions.
 
 ```sh
 gofmt -l cmd internal

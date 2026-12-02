@@ -20,6 +20,12 @@ func main() {
 }
 
 func run(args, environ []string, stdin, stdout, stderr *os.File) int {
+	if len(args) == 1 && args[0] == "--version" {
+		if _, err := fmt.Fprintln(stdout, versionLine()); err != nil {
+			return outputError(stderr)
+		}
+		return 0
+	}
 	opts, err := parseArgs(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "stratum: %v\n", err)

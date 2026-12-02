@@ -1,0 +1,10 @@
+version = 1
+
+[environments.base]
+layers = ["base.toml"]
+
+[environments.production]
+imports = ["base"]
+layers = ["production.yaml"]
+schema = "schema.json"
+exports = { SERVICE_WORKERS = "/service/workers" }
