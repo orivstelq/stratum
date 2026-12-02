@@ -4,7 +4,7 @@ Stratum layers local configuration files, explains where each value came from, a
 
 ## Install
 
-The planned v0.1.0 archives target **Linux amd64** and **macOS arm64**. The repository is currently private and the release is pending. Build from a checkout with Go 1.27.4 or later:
+Supported release targets are **Linux amd64** and **macOS arm64**. Build from a checkout with Go 1.27.4 or later:
 
 ```sh
 go install ./cmd/stratum
