@@ -31,43 +31,61 @@ var (
 
 // Load reads one regular file, following symlinks.
 func Load(file string) (Value, error) {
-	// Nonblocking open prevents a FIFO from blocking before fstat can reject it.
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	data, err := readFile(file, MaxInputBytes)
 	if err != nil {
-		return Value{}, fileError("read", file, errors.New("cannot open file"))
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return Value{}, fileError("read", file, errors.New("cannot stat file"))
-	}
-	if !info.Mode().IsRegular() {
-		return Value{}, fileError("read", file, errors.New("expected a regular file"))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxInputBytes+1))
-	if err != nil {
-		return Value{}, fileError("read", file, errors.New("cannot read file"))
+		return Value{}, err
 	}
 	return Parse(file, data)
 }
 
+// readFile reads at most limit+1 bytes so the caller can detect excess input.
+func readFile(file string, limit int) ([]byte, error) {
+	// Nonblocking open prevents a FIFO from blocking before fstat can reject it.
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fileError("read", file, errors.New("cannot open file"))
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fileError("read", file, errors.New("cannot stat file"))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fileError("read", file, errors.New("expected a regular file"))
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return nil, fileError("read", file, errors.New("cannot read file"))
+	}
+	return data, nil
+}
+
 // Parse decodes one layer using the filename to infer the format.
 func Parse(file string, data []byte) (Value, error) {
-	var (
-		v     Value
-		err   error
-		parse func(*layer, []byte) (Value, error)
-	)
+	v, _, err := parseInput(file, data, parserFor(file), MaxNodes)
+	return v, err
+}
+
+type inputParser func(*layer, []byte) (Value, error)
+
+func parserFor(file string) inputParser {
 	switch filepath.Ext(file) {
 	case ".json":
-		parse = parseJSON
+		return parseJSON
 	case ".yaml", ".yml":
-		parse = parseYAML
+		return parseYAML
 	case ".toml":
-		parse = parseTOML
+		return parseTOML
 	case ".env":
-		parse = parseDotenv
+		return parseDotenv
 	}
+	return nil
+}
+
+func parseInput(file string, data []byte, parse inputParser, nodeLimit int) (Value, int, error) {
+	var v Value
+	var err error
+	l := layer{file: file, nodeLimit: nodeLimit}
 	switch {
 	case file == "":
 		err = errors.New("missing filename")
@@ -78,15 +96,15 @@ func Parse(file string, data []byte) (Value, error) {
 	case !utf8.Valid(data):
 		err = errors.New("input is not valid UTF-8")
 	default:
-		v, err = parse(&layer{file: file}, data)
+		v, err = parse(&l, data)
 		if err == nil && v.Kind != Map {
 			err = errRoot
 		}
 	}
 	if err != nil {
-		return Value{}, fileError("parse", file, err)
+		return Value{}, 0, fileError("parse", file, err)
 	}
-	return v, nil
+	return v, l.nodes, nil
 }
 
 func fileError(operation, file string, err error) error {
@@ -95,8 +113,9 @@ func fileError(operation, file string, err error) error {
 }
 
 type layer struct {
-	file  string
-	nodes int
+	file      string
+	nodes     int
+	nodeLimit int
 }
 
 func (l *layer) count(depth int) error {
@@ -104,7 +123,10 @@ func (l *layer) count(depth int) error {
 		return errDepth
 	}
 	l.nodes++
-	if l.nodes > MaxNodes {
+	if l.nodes > l.nodeLimit {
+		if l.nodeLimit < MaxNodes {
+			return errCumulativeNodes
+		}
 		return errNodes
 	}
 	return nil
