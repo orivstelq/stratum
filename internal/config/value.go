@@ -80,9 +80,16 @@ type Value struct {
 // WalkTerminals visits values in lexical order of their escaped pointers.
 // Arrays and empty maps are terminals.
 func (v Value) WalkTerminals(visit func(Value)) {
+	v.WalkTerminalsUntil(func(value Value) bool {
+		visit(value)
+		return true
+	})
+}
+
+// WalkTerminalsUntil walks in pointer order until visit returns false.
+func (v Value) WalkTerminalsUntil(visit func(Value) bool) bool {
 	if v.Kind != Map || len(v.Map) == 0 {
-		visit(v)
-		return
+		return visit(v)
 	}
 	type child struct {
 		order string
@@ -100,8 +107,11 @@ func (v Value) WalkTerminals(visit func(Value)) {
 		return strings.Compare(a.order, b.order)
 	})
 	for _, child := range children {
-		child.value.WalkTerminals(visit)
+		if !child.value.WalkTerminalsUntil(visit) {
+			return false
+		}
 	}
+	return true
 }
 
 // History returns the revisions of a terminal in application order, including
