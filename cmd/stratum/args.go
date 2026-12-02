@@ -8,7 +8,8 @@ import (
 const usage = `Usage:
   stratum [--manifest PATH] explain /POINTER --env NAME [--json]
   stratum [--manifest PATH] diff OLD NEW [--json]
-  stratum [explain|diff] --help
+  stratum [--manifest PATH] verify --env NAME [--json]
+  stratum [explain|diff|verify] --help
 
 The default manifest is ./stratum.toml. Options may appear before or after
 operands. Use -- to end option parsing.
@@ -33,7 +34,7 @@ func parseArgs(args []string) (options, error) {
 		if positional || !strings.HasPrefix(arg, "-") {
 			if opts.command == "" {
 				switch arg {
-				case "explain", "diff":
+				case "explain", "diff", "verify":
 					opts.command = arg
 				default:
 					return options{}, errors.New("unknown command")
@@ -88,12 +89,16 @@ func parseArgs(args []string) (options, error) {
 		if len(opts.operands) != 1 || opts.env == "" {
 			return options{}, errors.New("explain requires one pointer and --env NAME")
 		}
+	case "verify":
+		if len(opts.operands) != 0 || opts.env == "" {
+			return options{}, errors.New("verify requires --env NAME")
+		}
 	case "diff":
 		if len(opts.operands) != 2 || opts.env != "" {
 			return options{}, errors.New("diff requires two environment names")
 		}
 	default:
-		return options{}, errors.New("expected explain or diff")
+		return options{}, errors.New("expected explain, diff, or verify")
 	}
 	return opts, nil
 }

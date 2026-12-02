@@ -32,8 +32,9 @@ var (
 )
 
 type Resolution struct {
-	Root    Value
-	Options EnvironmentOptions
+	Root         Value
+	Options      EnvironmentOptions
+	bytes, nodes int
 }
 
 // Resolve applies the selected environment using only values in the supplied
@@ -54,7 +55,8 @@ func (m *Manifest) Resolve(name string, host map[string]string) (Resolution, err
 		r.root = Value{Kind: Map, Map: make(map[string]Value), Source: Source{Kind: FileSource, File: m.file}}
 	}
 	return Resolution{
-		Root: r.root,
+		Root:  r.root,
+		bytes: r.bytes, nodes: r.nodes,
 		Options: EnvironmentOptions{
 			Schema:  env.options.Schema,
 			Exports: maps.Clone(env.options.Exports),

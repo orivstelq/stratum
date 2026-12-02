@@ -9,9 +9,13 @@ import (
 )
 
 func parseJSON(l *layer, data []byte) (Value, error) {
+	return parseJSONDocument(l, data, number)
+}
+
+func parseJSONDocument(l *layer, data []byte, parseNumber func(Value, string) (Value, error)) (Value, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	p := jsonParser{decoder: decoder, data: data, layer: l, line: 1, column: 1}
+	p := jsonParser{decoder: decoder, data: data, layer: l, parseNumber: parseNumber, line: 1, column: 1}
 	v, err := p.value(nil, false, 1)
 	if err != nil {
 		return Value{}, err
@@ -26,6 +30,7 @@ type jsonParser struct {
 	decoder              *json.Decoder
 	data                 []byte
 	layer                *layer
+	parseNumber          func(Value, string) (Value, error)
 	offset, line, column int
 }
 
@@ -102,7 +107,7 @@ func (p *jsonParser) value(path *pathSegment, inArray bool, depth int) (Value, e
 	case string:
 		v.Kind, v.String = String, t
 	case json.Number:
-		return number(v, string(t))
+		return p.parseNumber(v, string(t))
 	case json.Delim:
 		switch t {
 		case '{':

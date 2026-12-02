@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"iter"
@@ -39,6 +40,9 @@ func run(args, environ []string, stdout, stderr io.Writer) int {
 		if ok {
 			host[name] = value
 		}
+	}
+	if opts.command == "verify" {
+		return verify(manifest, opts, host, stdout, stderr)
 	}
 	if opts.command == "explain" {
 		result, err := manifest.Resolve(opts.env, host)
@@ -115,4 +119,31 @@ func writeDiff(w io.Writer, changes iter.Seq[inspect.Change], machine bool) erro
 	}
 	_, err := io.WriteString(w, "]\n")
 	return err
+}
+
+func verify(manifest *config.Manifest, opts options, host map[string]string, stdout, stderr io.Writer) int {
+	resolved, err := manifest.Resolve(opts.env, host)
+	if err != nil {
+		return configError(stderr, err)
+	}
+	result, verifyErr := config.Verify(resolved)
+	if verifyErr != nil && !errors.Is(verifyErr, config.ErrVerificationIncomplete) {
+		return configError(stderr, verifyErr)
+	}
+	if opts.json {
+		err = json.NewEncoder(stdout).Encode(result)
+	} else if verifyErr == nil {
+		message := "configuration verified against schema"
+		if result.Schema == "not_configured" {
+			message = "configuration verified (no schema)"
+		}
+		_, err = fmt.Fprintln(stdout, message)
+	}
+	if err != nil {
+		return outputError(stderr)
+	}
+	if verifyErr != nil {
+		return configError(stderr, verifyErr)
+	}
+	return 0
 }

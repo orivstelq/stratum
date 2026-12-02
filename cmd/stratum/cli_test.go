@@ -38,17 +38,35 @@ layers=["new.json"]
 layers=["plain.json"]
 [environments.invalid]
 layers=["invalid.json"]
+[environments.valid_schema]
+layers=["valid.json"]
+schema="validation.json"
+[environments.invalid_schema]
+layers=["bad-schema-instance.json"]
+schema="validation.json"
+[environments.pending_schema]
+layers=["pending.json"]
+schema="validation.json"
+[environments.bad_schema]
+layers=["pending.json"]
+schema="malformed-schema.json"
 `)
 	write("old.json", `{"a/b~":null,"empty":{},"list":[1.0,{"k":9223372036854775807}],"ref":"secret://env/OLD_REFERENCE_SENTINEL","taint":"secret://env/HISTORY_REFERENCE_SENTINEL"}`)
 	write("new.json", `{"list":[1,{"k":9223372036854775807}],"ref":"secret://env/NEW_REFERENCE_SENTINEL","taint":"SENSITIVE_LITERAL_SENTINEL"}`)
 	write("plain.json", `{"ref":"PUBLIC_COUNTERPART_SENTINEL"}`)
 	write("invalid.json", `{"x":"secret://invalid/INVALID_REFERENCE_SENTINEL"}`)
 
-	call := func(t *testing.T, code int, args ...string) (string, string) {
+	write("validation.json", `{"type":"object","properties":{"port":{"type":"integer"},"token":{"const":"SCHEMA_CONTENT_SENTINEL"}}}`)
+	write("valid.json", `{"port":9007199254740993}`)
+	write("bad-schema-instance.json", `{"token":"VALUE_REFERENCE_SENTINEL"}`)
+	write("pending.json", `{"token":"secret://env/SECRET_REFERENCE_SENTINEL"}`)
+	write("malformed-schema.json", `{"pattern":"[SCHEMA_CONTENT_SENTINEL"}`)
+
+	invoke := func(t *testing.T, code int, args ...string) (string, string) {
 		t.Helper()
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = dir
-		cmd.Env = []string{"STRATUM_TEST_HOST=ordinary=host"}
+		cmd.Env = []string{"STRATUM_TEST_HOST=ordinary=host", "SECRET_REFERENCE_SENTINEL=SCHEMA_CONTENT_SENTINEL"}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		err := cmd.Run()
@@ -60,7 +78,7 @@ layers=["invalid.json"]
 			}
 			actual = exit.ExitCode()
 		}
-		for _, sentinel := range []string{"REFERENCE_SENTINEL", "SENSITIVE_LITERAL_SENTINEL", "PUBLIC_COUNTERPART_SENTINEL", "secret://"} {
+		for _, sentinel := range []string{"REFERENCE_SENTINEL", "SENSITIVE_LITERAL_SENTINEL", "PUBLIC_COUNTERPART_SENTINEL", "SCHEMA_CONTENT_SENTINEL", "secret://"} {
 			if strings.Contains(stdout.String(), sentinel) || strings.Contains(stderr.String(), sentinel) {
 				t.Fatal("inspection exposed a guarded value")
 			}
@@ -68,10 +86,15 @@ layers=["invalid.json"]
 		if actual != code {
 			t.Fatalf("exit for %q = %d, want %d\nstdout %q\nstderr %q", args, actual, code, stdout.String(), stderr.String())
 		}
-		if code == 0 && stderr.Len() != 0 || code != 0 && stdout.Len() != 0 {
-			t.Fatalf("unexpected stdout/stderr for exit %d: %q / %q", code, stdout.String(), stderr.String())
-		}
 		return stdout.String(), stderr.String()
+	}
+	call := func(t *testing.T, code int, args ...string) (string, string) {
+		t.Helper()
+		out, diagnostic := invoke(t, code, args...)
+		if code == 0 && diagnostic != "" || code != 0 && out != "" {
+			t.Fatalf("unexpected stdout/stderr for exit %d: %q / %q", code, out, diagnostic)
+		}
+		return out, diagnostic
 	}
 
 	t.Run("help and usage", func(t *testing.T) {
@@ -145,6 +168,39 @@ layers=["invalid.json"]
 			t.Fatal("empty map did not explain")
 		}
 	})
+	t.Run("verify", func(t *testing.T) {
+		out, _ := call(t, 0, "verify", "--env", "old", "--json")
+		if out != "{\"status\":\"ok\",\"schema\":\"not_configured\"}\n" {
+			t.Fatalf("incorrect no-schema report: %q", out)
+		}
+		out, _ = call(t, 0, "--json", "verify", "--env=valid_schema", "--manifest=./stratum.toml")
+		if out != "{\"status\":\"ok\",\"schema\":\"validated\"}\n" {
+			t.Fatalf("incorrect schema report: %q", out)
+		}
+		out, diagnostic := invoke(t, 2, "verify", "--env", "pending_schema", "--json")
+		if out != "{\"status\":\"incomplete\",\"schema\":\"incomplete\"}\n" ||
+			!strings.Contains(diagnostic, "schema validation incomplete") {
+			t.Fatalf("incorrect incomplete report: %q / %q", out, diagnostic)
+		}
+		_, diagnostic = call(t, 2, "verify", "--env", "pending_schema")
+		if !strings.Contains(diagnostic, "schema validation incomplete") {
+			t.Fatal("missing incomplete diagnostic")
+		}
+		_, diagnostic = call(t, 2, "verify", "--env", "invalid_schema", "--json")
+		if diagnostic != "stratum: configuration does not satisfy schema at JSON Pointer \"/token\"\n" {
+			t.Fatalf("unexpected diagnostic: %q", diagnostic)
+		}
+		_, diagnostic = call(t, 2, "verify", "--env", "bad_schema", "--json")
+		if !strings.Contains(diagnostic, "invalid JSON Schema") {
+			t.Fatal("verify must compile schema before reporting unresolved references")
+		}
+		for _, args := range [][]string{
+			{"verify"}, {"verify", "valid_schema", "--env", "valid_schema"}, {"verify", "--env", "invalid"},
+		} {
+			call(t, 2, args...)
+		}
+	})
+
 	t.Run("diff", func(t *testing.T) {
 		jsonOut, _ := call(t, 0, "diff", "old", "--json", "new")
 		again, _ := call(t, 0, "--json", "diff", "old", "new")

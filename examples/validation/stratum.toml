@@ -1,0 +1,10 @@
+version = 1
+
+[environments.local]
+layers = ["service.toml"]
+schema = "schema.json"
+
+[environments.production]
+imports = ["local"]
+layers = ["production.toml"]
+schema = "schema.json"
