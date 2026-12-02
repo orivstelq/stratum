@@ -1,0 +1,14 @@
+# Local builds and test artifacts
+/bin/
+/dist/
+/coverage.out
+*.test
+.DS_Store
+
+# Local configuration and secret material
+.env
+.env.*
+!.env.example
+*.local.toml
+*.local.yaml
+*.local.json
