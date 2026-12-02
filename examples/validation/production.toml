@@ -1,0 +1,2 @@
+[service]
+token = "secret://env/STRATUM_SERVICE_TOKEN"
